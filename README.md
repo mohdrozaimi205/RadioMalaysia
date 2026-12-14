@@ -1,6 +1,6 @@
 # Radio Malaysia
 
-Player radio Malaysia dengan senarai stesen gaya roda (pusing naik/turun).
+Player radio Malaysia + 7 negara lain (Korea Selatan, Jepun, Indonesia, Singapura, USA, UK, Arab Saudi) dengan senarai stesen gaya roda (pusing naik/turun).
 
 - **Web app:** https://mohdrozaimi205.github.io/RadioMalaysia/
 - **APK:** lihat [Releases](../../releases/latest)

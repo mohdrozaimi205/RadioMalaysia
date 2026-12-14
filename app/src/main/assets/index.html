@@ -20,7 +20,9 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
 .app{width:100%;max-width:460px;height:100%;display:flex;flex-direction:column;padding:calc(env(safe-area-inset-top) + 18px) 26px calc(env(safe-area-inset-bottom) + 22px);position:relative}
 .top{display:flex;gap:10px;justify-content:flex-end;align-items:center}
 .circ{width:52px;height:52px;border-radius:50%;background:var(--card);display:grid;place-items:center;flex:none}
-.pill{height:52px;border-radius:26px;background:var(--card);padding:0 18px 0 22px;display:flex;align-items:center;gap:10px;font-weight:500;font-size:15px}
+.pill span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:46vw}
+#fOpts{overflow-y:auto}
+.pill{min-width:0;height:52px;border-radius:26px;background:var(--card);padding:0 18px 0 22px;display:flex;align-items:center;gap:10px;font-weight:500;font-size:15px}
 .circ:focus-visible,.pill:focus-visible,.ctl:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
 .dial{display:flex;justify-content:space-between;align-items:flex-start;margin-top:30px;gap:10px}
 .freq{font-size:clamp(64px,24vw,108px);font-weight:600;letter-spacing:-.06em;line-height:.9;white-space:nowrap}
@@ -87,7 +89,7 @@ canvas{width:100%;height:80px;display:block;margin:22px 0 4px}
 
   <div class="wheelwrap">
     <div class="wheel" id="wheel" tabindex="0" aria-label="Senarai stesen"></div>
-    <div class="msg" id="msg">Memuat stesen radio Malaysia…</div>
+    <div class="msg" id="msg">Memuat stesen radio…</div>
   </div>
 
   <div class="bar">
@@ -116,7 +118,7 @@ canvas{width:100%;height:80px;display:block;margin:22px 0 4px}
   <div class="ver" id="ver"></div>
   <div class="note" id="verNote"></div>
   <div class="note" id="info"></div>
-  <div class="note">Senarai stesen diambil secara langsung dari Radio Browser (pangkalan data radio internet terbuka). Frekuensi yang ditunjuk ialah frekuensi Lembah Klang; stesen lain tunjuk kadar bit strim.</div>
+  <div class="note">Senarai stesen diambil secara langsung dari Radio Browser (pangkalan data radio internet terbuka). Negara: Malaysia, Korea Selatan, Jepun, Indonesia, Singapura, Amerika Syarikat, United Kingdom dan Arab Saudi. Frekuensi Malaysia ialah frekuensi Lembah Klang; stesen lain tunjuk frekuensi dari nama stesen atau kadar bit strim.</div>
 </div></div>
 
 <audio id="au" preload="none"></audio>
@@ -129,39 +131,47 @@ const H=64;
 const MIRRORS=['https://de1.api.radio-browser.info','https://nl1.api.radio-browser.info','https://at1.api.radio-browser.info','https://all.api.radio-browser.info'];
 const FREQ=[['era',103.3],['sinar',96.7],['hitz',92.9],['mix',94.5],['lite',105.7],['myfm',101.8],['raaga',99.3],['hotfm',97.6],['flyfm',95.8],['onefm',88.1],['bfm',89.9],['traxx',90.3],['aifm',89.3],['minnal',96.3],['klasik',87.6],['ikim',91.5],['bernama',93.9],['selangorfm',100.9],['suria',105.3]];
 const store={get(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
-let all=[],list=[],cur=0,playingId=null,wantPlay=false,mode='all',hls=null,favs=new Set(store.get('rm_favs',[]));
+const COUNTRIES=[['MY','Malaysia'],['KR','Korea Selatan'],['JP','Jepun'],['ID','Indonesia'],['SG','Singapura'],['US','Amerika Syarikat'],['GB','United Kingdom'],['SA','Arab Saudi']];
+const cName=cc=>(COUNTRIES.find(c=>c[0]===cc)||[cc,cc])[1];
+let country=store.get('rm_cc','MY');if(!COUNTRIES.some(c=>c[0]===country))country='MY';
+const cache={};
+let all=[],list=[],cur=0,playingId=null,wantPlay=false,mode='all',hls=null;
+let favs=new Map();
+{const f=store.get('rm_favs2',null);if(f&&typeof f==='object')for(const k in f)favs.set(k,f[k]);else for(const id of store.get('rm_favs',[]))favs.set(id,null)}
+const saveFavs=()=>store.set('rm_favs2',Object.fromEntries(favs));
 
-const norm=s=>s.toLowerCase().replace(/[^a-z0-9]/g,'');
+const norm=s=>String(s).toLowerCase().replace(/[^\p{L}\p{N}]/gu,'');
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const clean=s=>s.replace(/\s+/g,' ').trim();
-function freqOf(name){const n=norm(name);for(const [k,f] of FREQ)if(n.startsWith(k)||n.includes(k+'fm')||n===k)return f;const m=name.match(/\b(8[7-9]|9\d|10[0-8])[.,](\d)\b/);return m?+(m[1]+'.'+m[2]):null}
+function freqOf(name,cc){const n=norm(name);if(cc==='MY')for(const [k,f] of FREQ)if(n.startsWith(k)||n.includes(k+'fm')||n===k)return f;const m=name.match(/\b(8[7-9]|9\d|10[0-8])[.,](\d)\b/);return m?+(m[1]+'.'+m[2]):null}
 
-async function load(){
+async function load(cc){
   for(const m of MIRRORS){
     try{
-      const r=await fetch(m+'/json/stations/bycountrycodeexact/MY?hidebroken=true&order=clickcount&reverse=true&limit=1000');
+      const r=await fetch(m+'/json/stations/bycountrycodeexact/'+cc+'?hidebroken=true&order=clickcount&reverse=true&limit=700');
       if(!r.ok)continue;const d=await r.json();if(Array.isArray(d)&&d.length)return d;
     }catch(e){}
   }
   throw new Error('x');
 }
 
-function prep(d){
+function prep(d,cc){
   const seen=new Set(),out=[];
   d.forEach((s,rank)=>{
     const name=clean(s.name||'');const k=norm(name);
     if(!name||!s.url_resolved||seen.has(k))return;seen.add(k);
-    out.push({id:s.stationuuid,name,url:s.url_resolved,hls:s.hls==1||/\.m3u8(\?|$)/i.test(s.url_resolved),br:s.bitrate||0,rank,f:freqOf(name),tags:s.tags||'',state:s.state||''});
+    out.push({id:s.stationuuid,name,cc,url:s.url_resolved,hls:s.hls==1||/\.m3u8(\?|$)/i.test(s.url_resolved),br:s.bitrate||0,rank,f:freqOf(name,cc),tags:s.tags||'',state:s.state||''});
   });
   return out.sort((a,b)=>a.name.localeCompare(b.name,'ms',{sensitivity:'base'}));
 }
 
 function build(){
-  list=mode==='fav'?all.filter(s=>favs.has(s.id)):all;
+  for(const s of all)if(favs.has(s.id)&&!favs.get(s.id)){favs.set(s.id,s);saveFavs()}
+  list=mode==='fav'?[...favs.values()].filter(Boolean).sort((a,b)=>a.name.localeCompare(b.name,'ms',{sensitivity:'base'})):all;
   if(!list.length){wheel.innerHTML='';msg.textContent=mode==='fav'?'Belum ada kegemaran. Tekan ♡ untuk simpan stesen.':'Tiada stesen.';msg.style.display='grid';return}
   msg.style.display='none';
   const pad=`<div style="height:calc(50% - ${H/2}px)"></div>`;
-  wheel.innerHTML=pad+list.map((s,i)=>`<div class="it" data-i="${i}"><b>${esc(s.name)}</b>${s.f?`<small>${s.f.toFixed(1)}</small>`:''}</div>`).join('')+pad;
+  wheel.innerHTML=pad+list.map((s,i)=>`<div class="it" data-i="${i}"><b dir="auto">${esc(s.name)}</b>${s.f?`<small>${s.f.toFixed(1)}</small>`:''}${mode==='fav'&&s.cc!==country?`<small>${esc(s.cc||'')}</small>`:''}</div>`).join('')+pad;
   let i=list.findIndex(s=>s.id===(playingId||store.get('rm_last',null)));
   if(i<0)i=list.reduce((b,s,j)=>s.rank<list[b].rank?j:b,0);
   cur=-1;jump(i,false);
@@ -218,7 +228,7 @@ function setState(st){
   else{setLive('',st==='paused'?'Dijeda':'Sedia');setIcon(false)}
 }
 window.radioState=(st,url)=>{
-  if(url){const s=all.find(x=>x.url===url);if(s)playingId=s.id}
+  if(url){const s=all.find(x=>x.url===url)||[...favs.values()].find(x=>x&&x.url===url);if(s)playingId=s.id}
   if(st==='playing')wantPlay=true;
   setState(st);
 };
@@ -226,7 +236,7 @@ async function tune(){
   const s=list[cur];if(!s)return;
   playingId=s.id;store.set('rm_last',s.id);
   setState('loading');
-  if(NAT){NAT.play(s.url,s.name,s.f?s.f.toFixed(1)+' MHz':'Radio Malaysia',!!s.hls);return}
+  if(NAT){NAT.play(s.url,s.name,(s.f?s.f.toFixed(1)+' MHz · ':'')+cName(s.cc||country),!!s.hls);return}
   if(hls){hls.destroy();hls=null}
   try{
     if(s.hls&&!au.canPlayType('application/vnd.apple.mpegurl')){
@@ -265,7 +275,7 @@ function media(s){
 
 $('bPlay').onclick=toggle;
 $('bShuf').onclick=()=>{if(list.length<2)return;let i;do{i=Math.floor(Math.random()*list.length)}while(i===cur);wantPlay=true;jump(i,true)};
-function favToggle(){const s=list[cur];if(!s)return;favs.has(s.id)?favs.delete(s.id):favs.add(s.id);store.set('rm_favs',[...favs]);show();if(mode==='fav')build()}
+function favToggle(){const s=list[cur];if(!s)return;favs.has(s.id)?favs.delete(s.id):favs.set(s.id,s);saveFavs();show();if(mode==='fav')build()}
 $('bSave').onclick=favToggle;$('bFav').onclick=favToggle;
 
 function open(id){$(id).classList.add('show')}
@@ -279,16 +289,25 @@ function renderRes(){
 }
 $('bSearch').onclick=()=>{open('sSearch');$('q').value='';renderRes();setTimeout(()=>$('q').focus(),50)};
 $('q').addEventListener('input',renderRes);
-$('res').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(mode==='fav'&&!favs.has(b.dataset.id)){mode='all';$('fLbl').textContent='Malaysia';build()}const i=list.findIndex(s=>s.id===b.dataset.id);$('sSearch').classList.remove('show');wantPlay=true;jump(i,true);setTimeout(()=>{if(list[cur]&&list[cur].id!==playingId)tune()},500)});
+$('res').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(mode==='fav'&&!list.some(s=>s.id===b.dataset.id)){mode='all';$('fLbl').textContent=cName(country);build()}const i=list.findIndex(s=>s.id===b.dataset.id);$('sSearch').classList.remove('show');wantPlay=true;jump(i,true);setTimeout(()=>{if(list[cur]&&list[cur].id!==playingId)tune()},500)});
 
-function renderF(){$('fOpts').innerHTML=[['all','Semua stesen',all.length],['fav','Kegemaran',favs.size]].map(([k,l,n])=>`<button class="opt${mode===k?' sel':''}" data-k="${k}"><span>${l}</span><small>${n}</small></button>`).join('')}
+function renderF(){$('fOpts').innerHTML=[['fav','♡ Kegemaran',favs.size],...COUNTRIES.map(([c,n])=>[c,n,cache[c]?cache[c].length:''])].map(([k,l,n])=>`<button class="opt${(mode==='fav'?k==='fav':k===country)?' sel':''}" data-k="${k}"><span>${l}</span><small>${n}</small></button>`).join('')}
 $('bFilter').onclick=()=>{renderF();open('sFilter')};
-$('fOpts').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;mode=b.dataset.k;$('fLbl').textContent=mode==='fav'?'Kegemaran':'Malaysia';$('sFilter').classList.remove('show');build()});
+$('fOpts').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;$('sFilter').classList.remove('show');
+  if(b.dataset.k==='fav'){mode='fav';$('fLbl').textContent='Kegemaran';build();return}
+  mode='all';openCountry(b.dataset.k)});
+function openCountry(cc){
+  country=cc;store.set('rm_cc',cc);$('fLbl').textContent=cName(cc);
+  if(cache[cc]){all=cache[cc];build();return}
+  wheel.innerHTML='';msg.textContent='Memuat stesen '+cName(cc)+'…';msg.style.display='grid';
+  load(cc).then(d=>{cache[cc]=prep(d,cc);if(country!==cc)return;all=cache[cc];build()})
+  .catch(()=>{if(country!==cc)return;msg.innerHTML='Tak dapat muat stesen '+esc(cName(cc))+'.<br>Semak internet dan <button id="retry" style="text-decoration:underline">cuba lagi</button>.';$('retry').onclick=()=>openCountry(cc)});
+}
 
 let tId=0,tEnd=0,tMin=0;
 function renderT(){$('timer').innerHTML=[0,15,30,60,90].map(m=>`<button data-m="${m}" class="${m===tMin?'sel':''}">${m?m+' min':'Off'}</button>`).join('');$('tNote').textContent=tMin?'Radio akan berhenti pada '+new Date(tEnd).toLocaleTimeString('ms-MY',{hour:'2-digit',minute:'2-digit'}):'Timer tidur tidak aktif.'}
 $('timer').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;tMin=+b.dataset.m;clearTimeout(tId);if(tMin){tEnd=Date.now()+tMin*60000;tId=setTimeout(()=>{pauseIt();tMin=0},tMin*60000)}renderT()});
-$('bMenu').onclick=()=>{renderT();$('info').textContent=all.length+' stesen radio Malaysia dijumpai.';open('sMenu')};
+$('bMenu').onclick=()=>{renderT();$('info').textContent=all.length+' stesen radio '+cName(country)+' dijumpai.';open('sMenu')};
 
 /* waveform */
 const cv=$('wave'),cx=cv.getContext('2d');let amp=0,ph=0;
@@ -318,7 +337,7 @@ fetch('https://api.github.com/repos/'+REPO+'/releases/latest').then(r=>r.ok?r.js
   }else{$('verNote').innerHTML='APK terkini: <a href="'+encodeURI(url)+'">'+esc(rel.tag_name)+'</a>'}
 }).catch(()=>{});
 
-load().then(d=>{all=prep(d);build()}).catch(()=>{msg.innerHTML='Tak dapat muat senarai stesen.<br>Semak internet dan <button id="retry" style="text-decoration:underline">cuba lagi</button>.';$('retry').onclick=()=>location.reload()});
+openCountry(country);
 }
 </script>
 </body>
