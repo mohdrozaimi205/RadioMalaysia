@@ -58,6 +58,10 @@ canvas{width:100%;height:80px;display:block;margin:22px 0 4px}
 .note{font-size:13px;color:#777;margin-top:14px}
 .timer{display:flex;gap:8px;flex-wrap:wrap;margin:6px 0 4px}
 .timer button{height:44px;padding:0 16px;border-radius:22px;background:var(--card);font-weight:500}
+.upd{display:none;align-items:center;justify-content:space-between;gap:10px;background:var(--ink);color:#fff;border-radius:22px;padding:8px 8px 8px 18px;margin-top:12px;font-size:14px}
+.upd.show{display:flex}
+.upd a{background:#fff;color:var(--ink);border-radius:16px;padding:8px 14px;font-weight:600;text-decoration:none;flex:none}
+.ver{font-weight:600;margin-top:16px}
 .timer button.sel{background:var(--ink);color:#fff}
 </style>
 </head>
@@ -69,6 +73,7 @@ canvas{width:100%;height:80px;display:block;margin:22px 0 4px}
     <button class="circ" id="bMenu" aria-label="Menu"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
   </div>
 
+  <div class="upd" id="upd"><span id="updTxt"></span><a id="updLink" href="#">Muat turun</a></div>
   <div class="dial">
     <div class="freq" id="freq">--.-</div>
     <div class="side">
@@ -108,6 +113,8 @@ canvas{width:100%;height:80px;display:block;margin:22px 0 4px}
   <div style="font-weight:600;margin-top:4px">Timer tidur</div>
   <div class="timer" id="timer"></div>
   <div class="note" id="tNote"></div>
+  <div class="ver" id="ver"></div>
+  <div class="note" id="verNote"></div>
   <div class="note" id="info"></div>
   <div class="note">Senarai stesen diambil secara langsung dari Radio Browser (pangkalan data radio internet terbuka). Frekuensi yang ditunjuk ialah frekuensi Lembah Klang; stesen lain tunjuk kadar bit strim.</div>
 </div></div>
@@ -295,6 +302,21 @@ function tick(){
   requestAnimationFrame(tick);
 }
 size();tick();
+
+/* versi & update */
+const REPO='mohdrozaimi205/RadioMalaysia';
+const appVer=NAT&&NAT.version?String(NAT.version()):'';
+const num=v=>+(String(v).match(/(\d+)\s*$/)||[0,0])[1];
+$('ver').textContent=appVer?'Versi app: v'+appVer:'Versi web (sentiasa terkini)';
+fetch('https://api.github.com/repos/'+REPO+'/releases/latest').then(r=>r.ok?r.json():null).then(rel=>{
+  if(!rel||!rel.tag_name)return;
+  const apk=(rel.assets||[]).find(a=>/\.apk$/i.test(a.name));
+  const url=apk?apk.browser_download_url:rel.html_url;
+  if(appVer){
+    if(num(rel.tag_name)>num(appVer)){$('updTxt').textContent='Versi baru '+rel.tag_name+' tersedia';$('updLink').href=url;$('upd').classList.add('show');$('verNote').textContent='Terkini: '+rel.tag_name}
+    else $('verNote').textContent='Anda guna versi terkini.';
+  }else{$('verNote').innerHTML='APK terkini: <a href="'+encodeURI(url)+'">'+esc(rel.tag_name)+'</a>'}
+}).catch(()=>{});
 
 load().then(d=>{all=prep(d);build()}).catch(()=>{msg.innerHTML='Tak dapat muat senarai stesen.<br>Semak internet dan <button id="retry" style="text-decoration:underline">cuba lagi</button>.';$('retry').onclick=()=>location.reload()});
 }

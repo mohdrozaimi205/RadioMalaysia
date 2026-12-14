@@ -148,6 +148,11 @@ class MainActivity : ComponentActivity() {
 
     inner class Bridge {
         @JavascriptInterface
+        fun version(): String = try {
+            packageManager.getPackageInfo(packageName, 0).versionName ?: ""
+        } catch (_: Exception) { "" }
+
+        @JavascriptInterface
         fun play(url: String, title: String, subtitle: String, hls: Boolean) {
             runOnUiThread {
                 withController { c ->
